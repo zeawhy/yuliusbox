@@ -549,7 +549,7 @@ export function VideoCostCalculator() {
                         Official AI Video Model Pricing Breakdown (Verified Rates)
                     </h2>
                     <p className="text-sm text-zinc-400 mt-1">
-                        All rates are verified directly against official provider documentation. Unverified rates (including FLUX 3 Max 1080p) are strictly omitted.
+                        All rates are verified directly against official provider documentation. Unverified rates are strictly omitted.
                     </p>
                 </div>
 
@@ -622,7 +622,7 @@ export function VideoCostCalculator() {
 
                 <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800 text-xs text-zinc-400 space-y-1">
                     <p>
-                        <strong className="text-zinc-300">Data Integrity Policy:</strong> FLUX 3 Max 1080p is not listed because its official endpoint pricing has not been published by fal.ai on a dedicated rate card. We refuse to present unverified third-party speculations as official data.
+                        <strong className="text-zinc-300">Data Integrity Policy:</strong> FLUX 3 Max 1080p ($0.29/s) is listed because fal.ai's API endpoint billing page now publishes the regular rate; 2K ($0.40/s) and 4K ($0.80/s) rates are published on the same page. We refuse to present unverified third-party speculations as official data.
                     </p>
                 </div>
             </div>
@@ -659,7 +659,7 @@ export function VideoCostCalculator() {
                                 FLUX 3 Max Pricing Deep Dive
                             </h3>
                             <p className="text-xs text-zinc-400 mt-1">
-                                Full breakdown of the 40% promo, pay-as-you-go economics, and cost-per-minute analysis.
+                                Full breakdown of the promo history, pay-as-you-go economics, and cost-per-minute analysis.
                             </p>
                         </div>
                         <span className="text-[11px] text-blue-400 font-medium">Read on YuliusWiki →</span>
