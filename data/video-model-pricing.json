@@ -7,10 +7,23 @@
     "price_per_second": 0.17,
     "promo_price_per_second": 0.102,
     "promo_until": "2026-12-07",
-    "source_url": "https://fal.ai/flux-3-max",
+    "source_url": "https://fal.ai/models/blackforestlabs/flux-3-max/text-to-video",
     "source_type": "official",
-    "checked_at": "2026-11-24",
-    "notes": "Official fal.ai promo: 40% off ($0.102/s) through 2026-12-07; list $0.17/s for 720p. 50% promo ($0.085/s) ended 2026-11-21; launch promo 75% off ($0.0425/s) ended 2026-11-07. Re-verified 2026-11-24: fal page https://fal.ai/flux-3-max reads 'FLUX 3 Max is 40% off until December 7' (no timezone stated); pricing table lists 720p only, $0.102/s, list $0.17/s; no 1080p price listed. 1080p excluded due to unverified official endpoint rate."
+    "checked_at": "2026-12-08",
+    "notes": "40% off promo ($0.102/s) ended 2026-12-07; regular $0.17/s resumed 2026-12-08 00:00 UTC, no new promo (fal API endpoint billing page, 5th check 2026-12-08). 50% promo ($0.085/s) ended 2026-11-21; launch promo 75% off ($0.0425/s) ended 2026-11-07. fal model page https://fal.ai/flux-3-max still shows the stale $0.102 promo (info stamp Nov 10, 2026, now redirects to /flux-video). Billing page states the Nov 23-Dec 7 window actually billed at 35% off ($0.1105/s), conflicting with the model page's 40%/$0.102; billing page governs."
+  },
+  {
+    "id": "flux-3-max-1080p",
+    "name": "FLUX 3 Max (1080p)",
+    "provider": "Black Forest Labs (fal.ai)",
+    "resolution": "1080p",
+    "price_per_second": 0.29,
+    "promo_price_per_second": null,
+    "promo_until": null,
+    "source_url": "https://fal.ai/models/blackforestlabs/flux-3-max/text-to-video",
+    "source_type": "official",
+    "checked_at": "2026-12-08",
+    "notes": "Regular rate $0.29/s verified on fal's API endpoint billing page (2026-12-08); 2K $0.40/s and 4K $0.80/s published on the same page. Previously excluded: no quotable 1080p price on fal's official pages before this check."
   },
   {
     "id": "minimax-h3-768p",

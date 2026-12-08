@@ -13,12 +13,12 @@ const FAQS = [
         answer: "Most modern AI video models hosted on serverless platforms like fal.ai bill strictly on a pay-as-you-go, per-second basis for the generated video output. For instance, FLUX 3 Max (720p) and MiniMax H3 charge a fixed price per second of rendered footage. ByteDance's Seedance 2.5 uses latent video tokens scaled to resolution and duration (approximating ~$0.4730/s at 720p 24fps). There are no mandatory monthly subscriptions, credit expirations, or minimum seat fees.",
     },
     {
-        question: "What is the current FLUX 3 Max promotional pricing?",
-        answer: "Through December 7, 2026, fal.ai offers a 40% discount on FLUX 3 Max 720p generations. The rate is reduced from the standard $0.1700 per second down to $0.1020 per second. This replaces the 50% discount ($0.0850 per second), which ended November 21, 2026; the 75% launch discount ($0.0425 per second) ended November 7, 2026. Once the promotional deadline passes, pricing automatically reverts to standard rates. This calculator dynamically tracks the remaining days and adjusts calculations automatically.",
+        question: "What happened to the FLUX 3 Max promotional pricing?",
+        answer: "The 40% discount on FLUX 3 Max 720p generations ended December 7, 2026. The standard rate of $0.1700 per second applies again from December 8, 2026 (00:00 UTC), and fal did not replace the promo with a new one — verified on fal's API endpoint billing page on December 8, 2026. The promo history: 40% off ($0.1020 per second) through December 7, 2026; 50% off ($0.0850 per second) ended November 21, 2026; the 75% launch discount ($0.0425 per second) ended November 7, 2026. Note fal's model page still displays the expired $0.1020 promo; the endpoint billing page governs actual charges. This calculator automatically switched to standard rates when the promo expired.",
     },
     {
-        question: "Why is FLUX 3 Max 1080p excluded from this calculator?",
-        answer: "We strictly uphold data integrity by only presenting pricing directly verified on official model rate cards. While various third-party blogs speculate on FLUX 3 Max 1080p upscaling costs, fal.ai has not yet published an official dedicated rate card for native 1080p inference on this endpoint. Unverified figures are excluded rather than presented as official facts.",
+        question: "Is FLUX 3 Max 1080p included in this calculator?",
+        answer: "Yes, since December 8, 2026. fal's API endpoint billing page now publishes the regular 1080p rate of $0.2900 per second (alongside 2K at $0.4000 and 4K at $0.8000), so the 1080p model is listed at its verified standard rate. It was previously excluded because no quotable 1080p price existed on fal's official pages — only third-party speculation.",
     },
     {
         question: "Does audio generation or frame rate (FPS) increase the cost?",
@@ -26,7 +26,7 @@ const FAQS = [
     },
     {
         question: "How does MiniMax H3 compare with Seedance 2.5 and FLUX 3 Max?",
-        answer: "During the current 40%-off promotional window, FLUX 3 Max (720p at $0.1020/s) is no longer the cheapest frontier option — MiniMax H3 (768p at $0.0800/s) undercuts it, while Seedance 2.5 ($0.4730/s) caters to complex multi-subject interactions and director-level camera transitions with native audio. FLUX 3 Max still wins on render speed.",
+        answer: "With the 40%-off promo ended on December 7, 2026, FLUX 3 Max (720p at $0.1700/s) is no longer the cheapest frontier option — MiniMax H3 (768p at $0.0800/s) undercuts it by more than half, while Seedance 2.5 ($0.4730/s) caters to complex multi-subject interactions and director-level camera transitions with native audio. FLUX 3 Max still wins on render speed.",
     },
 ];
 
@@ -116,7 +116,7 @@ export default function VideoCostCalculatorPage() {
                                 <th className="px-3.5 py-2.5 font-semibold">Model Endpoint</th>
                                 <th className="px-3.5 py-2.5 font-semibold">Provider</th>
                                 <th className="px-3.5 py-2.5 font-semibold">Standard Rate / Sec</th>
-                                <th className="px-3.5 py-2.5 font-semibold">Promo Rate (Until 2026-12-07)</th>
+                                <th className="px-3.5 py-2.5 font-semibold">Promo Rate (Ended 2026-12-07)</th>
                                 <th className="px-3.5 py-2.5 font-semibold">5s Clip / 60s Minute Cost</th>
                                 <th className="px-3.5 py-2.5 font-semibold">Cost per Frame (24 fps)</th>
                             </tr>
@@ -126,9 +126,17 @@ export default function VideoCostCalculatorPage() {
                                 <td className="px-3.5 py-2.5 font-medium text-white">FLUX 3 Max (720p)</td>
                                 <td className="px-3.5 py-2.5">Black Forest Labs</td>
                                 <td className="px-3.5 py-2.5">$0.1700 / s</td>
-                                <td className="px-3.5 py-2.5 text-emerald-400">$0.1020 / s (-40%)</td>
-                                <td className="px-3.5 py-2.5">$0.5100 (promo) / $6.12 min</td>
-                                <td className="px-3.5 py-2.5">$0.00425 (promo) / $0.00708 std</td>
+                                <td className="px-3.5 py-2.5 text-emerald-400">$0.1020 / s (-40%, ended)</td>
+                                <td className="px-3.5 py-2.5">$0.8500 / $10.20 min</td>
+                                <td className="px-3.5 py-2.5">$0.00708 / frame</td>
+                            </tr>
+                            <tr>
+                                <td className="px-3.5 py-2.5 font-medium text-white">FLUX 3 Max (1080p)</td>
+                                <td className="px-3.5 py-2.5">Black Forest Labs</td>
+                                <td className="px-3.5 py-2.5">$0.2900 / s</td>
+                                <td className="px-3.5 py-2.5">—</td>
+                                <td className="px-3.5 py-2.5">$1.4500 / $17.40 min</td>
+                                <td className="px-3.5 py-2.5">$0.01208 / frame</td>
                             </tr>
                             <tr>
                                 <td className="px-3.5 py-2.5 font-medium text-white">MiniMax H3 (768p)</td>
