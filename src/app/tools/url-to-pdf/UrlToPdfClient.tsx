@@ -1,16 +1,31 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { CheckCircle, Loader2, AlertCircle, Globe, Link2 } from "lucide-react";
+import { CheckCircle, Loader2, AlertCircle, Globe, Link2, Info } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { trackToolEvent } from "@/lib/analytics";
+import { shouldFallbackToBrowser } from "@/lib/gotenberg-errors";
+import { htmlToPdfBlob } from "@/lib/html-to-pdf";
+
+function triggerPdfDownload(blob: Blob, filename: string) {
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(objectUrl);
+}
 
 export default function UrlToPdfClient() {
     const { language } = useLanguage();
 
     const [url, setUrl] = useState("");
     const [status, setStatus] = useState<"idle" | "converting" | "success" | "error">("idle");
+    const [statusNote, setStatusNote] = useState<string | null>(null);
     const [errorMessage, setErrorMessage] = useState("");
+    const [usedFallback, setUsedFallback] = useState(false);
 
     const hasTrackedView = useRef(false);
     useEffect(() => {
@@ -21,15 +36,59 @@ export default function UrlToPdfClient() {
     }, []);
 
     const t = {
-        back: { en: "Back to Tools", cn: "返回工具列表" },
-        title: { en: "Website to PDF Converter", cn: "网页转 PDF 工具" },
-        desc: { en: "Convert any public URL or website into a high-quality PDF document securely.", cn: "将任何公开的网页链接快速转换并保存为高质量的 PDF 文档。" },
-        secure: { en: "Secure Cloud Processing", cn: "云端安全处理" },
+        back: { en: "Back to Tools", cn: "Back to Tools" },
+        title: { en: "Website to PDF Converter", cn: "Website to PDF Converter" },
+        desc: {
+            en: "Convert any public URL or website into a PDF document.",
+            cn: "Convert any public URL or website into a PDF document.",
+        },
+        secure: {
+            en: "Server Chromium primary with static HTML browser fallback",
+            cn: "Server Chromium primary with static HTML browser fallback",
+        },
         inputPlaceholder: { en: "https://example.com", cn: "https://example.com" },
-        converting: { en: "Converting to PDF...", cn: "正在转换为 PDF..." },
-        success: { en: "Conversion Successful! Download starting...", cn: "转换成功！即将开始下载..." },
-        btnConvert: { en: "Convert to PDF", cn: "转换为 PDF" },
-        btnNew: { en: "Convert Another URL", cn: "转换新网页" }
+        converting: { en: "Converting to PDF...", cn: "Converting to PDF..." },
+        convertingFallback: {
+            en: "Rendering static HTML in your browser...",
+            cn: "Rendering static HTML in your browser...",
+        },
+        success: {
+            en: "Conversion Successful! Download starting...",
+            cn: "Conversion Successful! Download starting...",
+        },
+        fallbackNotice: {
+            en: "Converted using the static HTML browser fallback (JavaScript disabled). JavaScript-heavy or interactive pages may look incomplete.",
+            cn: "Converted using the static HTML browser fallback (JavaScript disabled). JavaScript-heavy or interactive pages may look incomplete.",
+        },
+        btnConvert: { en: "Convert to PDF", cn: "Convert to PDF" },
+        btnNew: { en: "Convert Another URL", cn: "Convert Another URL" },
+    };
+
+    const convertViaFallback = async (validUrl: string): Promise<Blob> => {
+        setStatusNote(language === "en" ? t.convertingFallback.en : t.convertingFallback.cn);
+
+        const fallbackForm = new FormData();
+        fallbackForm.append("url", validUrl);
+
+        const fbResponse = await fetch("/api/tools/url-to-pdf/fallback", {
+            method: "POST",
+            body: fallbackForm,
+        });
+
+        if (!fbResponse.ok) {
+            const errData = await fbResponse.json().catch(() => ({}));
+            if (fbResponse.status === 429) {
+                throw new Error("You have reached the conversion limit (5 per minute). Please wait a moment.");
+            }
+            throw new Error(errData.error || `Fallback fetch failed (HTTP ${fbResponse.status}).`);
+        }
+
+        const data = (await fbResponse.json()) as { html?: string };
+        if (!data?.html) {
+            throw new Error("Could not extract webpage HTML for static rendering.");
+        }
+
+        return htmlToPdfBlob(data.html);
     };
 
     const convertUrl = async (e: React.FormEvent) => {
@@ -45,56 +104,74 @@ export default function UrlToPdfClient() {
         }
 
         setStatus("converting");
+        setStatusNote(null);
         setErrorMessage("");
+        setUsedFallback(false);
         trackToolEvent("process_started", { tool: "url-to-pdf" });
+
+        // Extract a safe filename from the URL domain
+        let baseName = "website";
+        try {
+            const parsedUrl = new URL(validUrl);
+            baseName = parsedUrl.hostname.replace(/[^a-zA-Z0-9_-]/g, "_");
+        } catch {
+            // fallback to default
+        }
 
         const formData = new FormData();
         formData.append("url", validUrl);
 
         try {
-            const response = await fetch("/api/tools/url-to-pdf", {
-                method: "POST",
-                body: formData,
-            });
+            let blob: Blob;
+            let mode: "server" | "browser" = "server";
 
-            if (!response.ok) {
-                const errData = await response.json().catch(() => ({}));
-
-                if (response.status === 429) {
-                    throw new Error(language === "en"
-                        ? "You have reached the conversion limit (5 per minute). Please wait a moment."
-                        : "转换已达上限 (每分钟 5 次)。请稍后再试。");
-                }
-
-                throw new Error(errData.error || `HTTP error! status: ${response.status}`);
+            let serverResponse: Response | null = null;
+            let serverNetworkError = false;
+            try {
+                serverResponse = await fetch("/api/tools/url-to-pdf", {
+                    method: "POST",
+                    body: formData,
+                });
+            } catch {
+                serverNetworkError = true;
             }
 
-            const blob = await response.blob();
-            const objectUrl = URL.createObjectURL(blob);
+            if (serverResponse && serverResponse.ok) {
+                blob = await serverResponse.blob();
+            } else {
+                const errData = serverResponse ? await serverResponse.json().catch(() => ({})) : null;
 
-            // Extract a safe filename from the URL domain
-            let baseName = "website";
-            try {
-                const parsedUrl = new URL(validUrl);
-                baseName = parsedUrl.hostname.replace(/[^a-zA-Z0-9_-]/g, '_');
-            } catch (e) { /* ignore invalid url parse error for filename */ }
+                if (serverResponse && serverResponse.status === 429) {
+                    throw new Error("You have reached the conversion limit (5 per minute). Please wait a moment.");
+                }
 
-            const link = document.createElement("a");
-            link.href = objectUrl;
-            link.download = `${baseName}.pdf`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(objectUrl);
+                const canFallback =
+                    serverNetworkError ||
+                    (serverResponse !== null && shouldFallbackToBrowser(serverResponse.status, errData));
 
+                if (!canFallback) {
+                    throw new Error(
+                        errData?.error || `HTTP error! status: ${serverResponse?.status ?? "unknown"}`
+                    );
+                }
+
+                mode = "browser";
+                blob = await convertViaFallback(validUrl);
+            }
+
+            triggerPdfDownload(blob, `${baseName}.pdf`);
+            setUsedFallback(mode === "browser");
             setStatus("success");
-            trackToolEvent("process_success", { tool: "url-to-pdf" });
+            setStatusNote(null);
+            trackToolEvent("process_success", { tool: "url-to-pdf", detail: `mode:${mode}` });
             trackToolEvent("download_clicked", { tool: "url-to-pdf", detail: "format:pdf" });
-
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Conversion failed:", error);
+            const message =
+                error instanceof Error ? error.message : "Conversion failed. Please verify the URL.";
             setStatus("error");
-            setErrorMessage(error.message || (language === "en" ? "Conversion failed. Please verify the URL." : "转换失败，请检查链接是否正确公开。"));
+            setStatusNote(null);
+            setErrorMessage(message);
             trackToolEvent("process_error", { tool: "url-to-pdf", errorCode: "conversion_failed" });
         }
     };
@@ -102,8 +179,7 @@ export default function UrlToPdfClient() {
     return (
         <div className="w-full">
             <div className="w-full flex flex-col gap-8">
-
-                {/* Mobile Secure Badge */}
+                {/* Mobile Badge */}
                 <div className="sm:hidden flex items-center justify-center mb-4 text-green-500/80 text-xs gap-1">
                     <Globe className="w-3.5 h-3.5" />
                     {language === "en" ? t.secure.en : t.secure.cn}
@@ -120,9 +196,21 @@ export default function UrlToPdfClient() {
                                 <p className="text-green-400 font-medium truncate max-w-sm">
                                     {language === "en" ? t.success.en : t.success.cn}
                                 </p>
+                                {usedFallback && (
+                                    <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-start gap-2 text-left max-w-md">
+                                        <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                                        <span>
+                                            {language === "en" ? t.fallbackNotice.en : t.fallbackNotice.cn}
+                                        </span>
+                                    </div>
+                                )}
                             </div>
                             <button
-                                onClick={() => { setUrl(""); setStatus("idle"); }}
+                                onClick={() => {
+                                    setUrl("");
+                                    setStatus("idle");
+                                    setUsedFallback(false);
+                                }}
                                 className="px-6 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white rounded-xl transition-colors font-medium"
                             >
                                 {language === "en" ? t.btnNew.en : t.btnNew.cn}
@@ -159,7 +247,7 @@ export default function UrlToPdfClient() {
                                     {status === "converting" ? (
                                         <div className="w-full py-4 bg-indigo-500/20 text-indigo-400 font-semibold rounded-xl flex items-center justify-center gap-3">
                                             <Loader2 className="w-5 h-5 animate-spin" />
-                                            {language === "en" ? t.converting.en : t.converting.cn}
+                                            {statusNote || (language === "en" ? t.converting.en : t.converting.cn)}
                                         </div>
                                     ) : (
                                         <button
@@ -177,16 +265,12 @@ export default function UrlToPdfClient() {
                 </div>
             </div>
 
-            {/* SEO Content Section */}
+            {/* How it works Section */}
             <section className="w-full max-w-3xl mt-20 py-10 border-t border-zinc-800">
                 <div className="prose prose-invert">
-                    <h2 className="text-2xl font-bold mb-4">
-                        {language === "en" ? "How it works" : "工作原理"}
-                    </h2>
+                    <h2 className="text-2xl font-bold mb-4">How it works</h2>
                     <p className="text-zinc-400 mb-6">
-                        {language === "en"
-                            ? "This tool is powered by a secure, containerized Chromium engine (Gotenberg). When you submit a URL, our cloud worker fetches the webpage, renders all CSS and JavaScript just like a real browser, prints the fully loaded page to a PDF, and delivers it to you."
-                            : "本工具底层的转换引擎基于安全的容器化 Chromium (Gotenberg)。当您提交链接时，我们的云节点会像真实的浏览器一样抓取网页、渲染所有 CSS 和 JavaScript，然后将完整加载的页面导出为 PDF 并传送给您。"}
+                        When available, this tool uses a containerized Chromium renderer (Gotenberg) to load the page with full CSS and JavaScript before printing to PDF. If the Chromium server is unavailable, it automatically falls back to fetching the sanitized static HTML and rendering the PDF in your browser (with JavaScript disabled, so JS-heavy pages may look incomplete).
                     </p>
                 </div>
             </section>

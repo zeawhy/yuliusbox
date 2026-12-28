@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { getClientIp } from "@/lib/server-security";
+import { classifyGotenbergError, CONVERTER_UNAVAILABLE_CODE } from "@/lib/gotenberg-errors";
 
 let ratelimit: Ratelimit | null = null;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -46,25 +47,50 @@ export async function POST(req: NextRequest) {
         const gotenbergUrl = process.env.GOTENBERG_URL;
         if (!gotenbergUrl) {
             console.error("GOTENBERG_URL is not configured.");
-            return NextResponse.json({ error: "Server configuration error" }, { status: 500 });
+            return NextResponse.json(
+                {
+                    error: "The server conversion backend is not configured.",
+                    code: CONVERTER_UNAVAILABLE_CODE,
+                },
+                { status: 502 }
+            );
         }
 
         const gotenbergFormData = new FormData();
         const originalName = (file as unknown as File).name || "document.docx";
         gotenbergFormData.append("files", file, originalName);
 
-        const response = await fetch(`${gotenbergUrl}/forms/libreoffice/convert`, {
-            method: "POST",
-            body: gotenbergFormData,
-            signal: AbortSignal.timeout(60000), // 60s native timeout
-        });
+        let response: Response;
+        try {
+            response = await fetch(`${gotenbergUrl}/forms/libreoffice/convert`, {
+                method: "POST",
+                body: gotenbergFormData,
+                signal: AbortSignal.timeout(60000), // 60s native timeout
+            });
+        } catch (fetchError: unknown) {
+            console.error("Gotenberg Word fetch error:", fetchError);
+            const failure = classifyGotenbergError(fetchError, "Document conversion timed out.");
+            return NextResponse.json(
+                { error: failure.error, code: failure.code },
+                { status: failure.status }
+            );
+        }
 
         if (!response.ok) {
             const errorText = await response.text();
             console.error(`Gotenberg API Error (${response.status}):`, errorText);
+            if (response.status >= 500) {
+                return NextResponse.json(
+                    {
+                        error: "The server conversion backend returned an error.",
+                        code: CONVERTER_UNAVAILABLE_CODE,
+                    },
+                    { status: 502 }
+                );
+            }
             return NextResponse.json(
                 { error: "Document conversion failed. Please ensure the file is a valid Word document." },
-                { status: response.status >= 500 ? 502 : response.status }
+                { status: response.status }
             );
         }
 
@@ -77,12 +103,14 @@ export async function POST(req: NextRequest) {
                 "Content-Type": "application/pdf",
                 "Content-Disposition": `attachment; filename="${encodeURIComponent(baseName)}.pdf"; filename*=UTF-8''${encodeURIComponent(baseName)}.pdf`,
                 "X-Content-Type-Options": "nosniff",
-            }
+            },
         });
-
     } catch (error: unknown) {
         if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
-            return NextResponse.json({ error: "Document conversion timed out." }, { status: 504 });
+            return NextResponse.json(
+                { error: "Document conversion timed out.", code: "converter_timeout" },
+                { status: 504 }
+            );
         }
         console.error("Word to PDF API Error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

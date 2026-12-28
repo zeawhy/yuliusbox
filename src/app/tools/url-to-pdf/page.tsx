@@ -95,7 +95,7 @@ const FAQS = [
     },
     {
         question: "How are long or JavaScript-heavy pages handled?",
-        answer: "The renderer runs the page's JavaScript like a real browser before printing, with a 45-second limit. Extremely long pages produce long, multi-page PDFs, and content that only loads on scroll may appear partially.",
+        answer: "When the Chromium rendering server is available, it runs the page's JavaScript like a real browser before printing (up to 45 seconds). If the server renderer is unavailable, the tool automatically falls back to fetching the sanitized static HTML and rendering the PDF in your browser with JavaScript disabled — static articles and documentation convert cleanly, while JavaScript-heavy web apps may look incomplete.",
     },
     {
         question: "Is the tool free?",
@@ -112,7 +112,7 @@ export default function UrlToPdfPage() {
                 <div className="text-center space-y-4">
                     <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">Website URL to PDF Converter</h1>
                     <p className="text-zinc-400 max-w-xl mx-auto">
-                        Turn any public web page into a PDF, rendered server-side with a real Chromium browser. You submit a URL — no file upload.
+                        Turn any public web page into a PDF — rendered with headless Chromium when available, with an automatic static HTML browser fallback. You submit a URL, no file upload.
                     </p>
                 </div>
                 <div className="w-full flex justify-center sm:justify-end">
