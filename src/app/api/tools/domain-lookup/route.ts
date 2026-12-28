@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/server-security";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 
@@ -343,19 +344,13 @@ export async function POST(request: NextRequest) {
 }
 
 async function handlePost(request: NextRequest) {
-    if (ratelimit) {
-        try {
-            const ip = getClientIp(request);
-            const { success } = await ratelimit.limit(`domainlookup_${ip}`);
-            if (!success) {
-                return NextResponse.json(
-                    { error: "Too many lookup requests. Please try again in a minute." },
-                    { status: 429 }
-                );
-            }
-        } catch {
-            // Fail open: a rate-limiter outage must not break lookups.
-        }
+    const ip = getClientIp(request);
+    const allowed = await checkRateLimit(ratelimit, `domainlookup_${ip}`);
+    if (!allowed) {
+        return NextResponse.json(
+            { error: "Too many lookup requests. Please try again in a minute." },
+            { status: 429 }
+        );
     }
 
     let body: unknown;
