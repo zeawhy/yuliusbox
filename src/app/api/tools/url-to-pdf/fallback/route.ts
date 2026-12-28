@@ -3,6 +3,7 @@ import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { validateSafeUrl, getClientIp } from "@/lib/server-security";
 import { sanitizeFetchedHtml } from "@/lib/url-html-sanitize";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 let ratelimit: Ratelimit | null = null;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -78,48 +79,57 @@ async function readTextWithLimit(response: Response, maxBytes: number): Promise<
 
 export async function POST(req: NextRequest) {
     try {
-        if (ratelimit) {
-            const ip = getClientIp(req);
-            const { success } = await ratelimit.limit(`url_pdf_fb_${ip}`);
-            if (!success) {
-                return NextResponse.json(
-                    { error: "You have reached the conversion limit. Please try again in a minute." },
-                    { status: 429 }
-                );
-            }
+        return await handlePost(req);
+    } catch (error: unknown) {
+        // Last-resort guard: never let an uncaught exception produce an HTML error page
+        // (the client parses JSON unconditionally).
+        console.error("URL to PDF fallback API error:", error);
+        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    }
+}
+
+async function handlePost(req: NextRequest) {
+    const ip = getClientIp(req);
+    const allowed = await checkRateLimit(ratelimit, `url_pdf_fb_${ip}`);
+    if (!allowed) {
+        return NextResponse.json(
+            { error: "You have reached the conversion limit. Please try again in a minute." },
+            { status: 429 }
+        );
+    }
+
+    let urlParam: string | null = null;
+    const contentType = req.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+        const body = await req.json().catch(() => null);
+        if (body && typeof body.url === "string") {
+            urlParam = body.url;
         }
-
-        let urlParam: string | null = null;
-        const contentType = req.headers.get("content-type") || "";
-        if (contentType.includes("application/json")) {
-            const body = await req.json().catch(() => null);
-            if (body && typeof body.url === "string") {
-                urlParam = body.url;
-            }
-        } else {
-            const formData = await req.formData().catch(() => null);
-            const field = formData?.get("url");
-            if (typeof field === "string") {
-                urlParam = field;
-            }
+    } else {
+        const formData = await req.formData().catch(() => null);
+        const field = formData?.get("url");
+        if (typeof field === "string") {
+            urlParam = field;
         }
+    }
 
-        if (!urlParam || !urlParam.trim()) {
-            return NextResponse.json({ error: "No URL provided or invalid format." }, { status: 400 });
-        }
+    if (!urlParam || !urlParam.trim()) {
+        return NextResponse.json({ error: "No URL provided or invalid format." }, { status: 400 });
+    }
 
-        // Initial SSRF validation
-        const initialValidation = await validateSafeUrl(urlParam.trim());
-        if (!initialValidation.safe || !initialValidation.parsedUrl) {
-            return NextResponse.json(
-                { error: initialValidation.error || "The provided URL is forbidden or invalid." },
-                { status: 400 }
-            );
-        }
+    // Initial SSRF validation
+    const initialValidation = await validateSafeUrl(urlParam.trim());
+    if (!initialValidation.safe || !initialValidation.parsedUrl) {
+        return NextResponse.json(
+            { error: initialValidation.error || "The provided URL is forbidden or invalid." },
+            { status: 400 }
+        );
+    }
 
-        let currentUrl = initialValidation.parsedUrl.toString();
-        let response: Response | null = null;
+    let currentUrl = initialValidation.parsedUrl.toString();
+    let response: Response | null = null;
 
+    try {
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
             response = await fetch(currentUrl, {
                 method: "GET",
@@ -167,56 +177,6 @@ export async function POST(req: NextRequest) {
 
             break;
         }
-
-        if (!response) {
-            return NextResponse.json({ error: "Failed to fetch the target webpage." }, { status: 502 });
-        }
-
-        if (!response.ok) {
-            return NextResponse.json(
-                {
-                    error: `Target webpage returned HTTP ${response.status}. Please verify the URL is publicly accessible.`,
-                },
-                { status: response.status >= 500 ? 502 : 400 }
-            );
-        }
-
-        const respContentType = response.headers.get("content-type");
-        if (!isAllowedContentType(respContentType)) {
-            return NextResponse.json(
-                { error: "Target URL did not return an HTML or text document." },
-                { status: 400 }
-            );
-        }
-
-        let rawHtml: string;
-        try {
-            rawHtml = await readTextWithLimit(response, MAX_HTML_BYTES);
-        } catch (err) {
-            if (err instanceof Error && err.message === "PAGE_TOO_LARGE") {
-                return NextResponse.json(
-                    { error: "Target webpage exceeds the 5MB static fallback size limit." },
-                    { status: 413 }
-                );
-            }
-            throw err;
-        }
-
-        const sanitizedHtml = sanitizeFetchedHtml(rawHtml, currentUrl);
-
-        return NextResponse.json(
-            {
-                html: sanitizedHtml,
-                finalUrl: currentUrl,
-            },
-            {
-                status: 200,
-                headers: {
-                    "Cache-Control": "no-store",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            }
-        );
     } catch (error: unknown) {
         if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
             return NextResponse.json(
@@ -224,10 +184,70 @@ export async function POST(req: NextRequest) {
                 { status: 504 }
             );
         }
-        console.error("URL to PDF fallback API error:", error);
+        console.error("URL to PDF fallback fetch error:", error);
         return NextResponse.json(
             { error: "Could not fetch the target webpage. Please check that the URL is publicly reachable." },
             { status: 502 }
         );
     }
+
+    if (!response) {
+        return NextResponse.json({ error: "Failed to fetch the target webpage." }, { status: 502 });
+    }
+
+    if (!response.ok) {
+        return NextResponse.json(
+            {
+                error: `Target webpage returned HTTP ${response.status}. Please verify the URL is publicly accessible.`,
+            },
+            { status: response.status >= 500 ? 502 : 400 }
+        );
+    }
+
+    const respContentType = response.headers.get("content-type");
+    if (!isAllowedContentType(respContentType)) {
+        return NextResponse.json(
+            { error: "Target URL did not return an HTML or text document." },
+            { status: 400 }
+        );
+    }
+
+    let rawHtml: string;
+    try {
+        rawHtml = await readTextWithLimit(response, MAX_HTML_BYTES);
+    } catch (err) {
+        if (err instanceof Error && err.message === "PAGE_TOO_LARGE") {
+            return NextResponse.json(
+                { error: "Target webpage exceeds the 5MB static fallback size limit." },
+                { status: 413 }
+            );
+        }
+        if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
+            return NextResponse.json(
+                { error: "Fetching the target webpage timed out." },
+                { status: 504 }
+            );
+        }
+        console.error("URL to PDF fallback read error:", err);
+        return NextResponse.json(
+            { error: "Could not fetch the target webpage. Please check that the URL is publicly reachable." },
+            { status: 502 }
+        );
+    }
+
+    const sanitizedHtml = sanitizeFetchedHtml(rawHtml, currentUrl);
+
+    return NextResponse.json(
+        {
+            html: sanitizedHtml,
+            finalUrl: currentUrl,
+        },
+        {
+            status: 200,
+            headers: {
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        }
+    );
 }

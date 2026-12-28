@@ -3,6 +3,7 @@ import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { getClientIp } from "@/lib/server-security";
 import { classifyGotenbergError, CONVERTER_UNAVAILABLE_CODE } from "@/lib/gotenberg-errors";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 let ratelimit: Ratelimit | null = null;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -22,15 +23,13 @@ const MAX_FILE_SIZE = 30 * 1024 * 1024; // 30MB
 
 export async function POST(req: NextRequest) {
     try {
-        if (ratelimit) {
-            const ip = getClientIp(req);
-            const { success } = await ratelimit.limit(`excel_pdf_${ip}`);
-            if (!success) {
-                return NextResponse.json(
-                    { error: "You have reached the conversion limit. Please try again in a minute." },
-                    { status: 429 }
-                );
-            }
+        const ip = getClientIp(req);
+        const allowed = await checkRateLimit(ratelimit, `excel_pdf_${ip}`);
+        if (!allowed) {
+            return NextResponse.json(
+                { error: "You have reached the conversion limit. Please try again in a minute." },
+                { status: 429 }
+            );
         }
 
         const formData = await req.formData();

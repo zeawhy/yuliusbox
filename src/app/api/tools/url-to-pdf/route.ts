@@ -3,6 +3,7 @@ import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { validateSafeUrl, getClientIp } from "@/lib/server-security";
 import { classifyGotenbergError, CONVERTER_UNAVAILABLE_CODE } from "@/lib/gotenberg-errors";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 let ratelimit: Ratelimit | null = null;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -20,17 +21,14 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
 
 export async function POST(req: NextRequest) {
     try {
-        // 1. Safe Rate Limiting Check
-        if (ratelimit) {
-            const ip = getClientIp(req);
-            const { success } = await ratelimit.limit(`url_pdf_${ip}`);
-
-            if (!success) {
-                return NextResponse.json(
-                    { error: "You have reached the conversion limit. Please try again in a minute." },
-                    { status: 429 }
-                );
-            }
+        // 1. Safe Rate Limiting Check (fail-open on error/timeout)
+        const ip = getClientIp(req);
+        const allowed = await checkRateLimit(ratelimit, `url_pdf_${ip}`);
+        if (!allowed) {
+            return NextResponse.json(
+                { error: "You have reached the conversion limit. Please try again in a minute." },
+                { status: 429 }
+            );
         }
 
         const formData = await req.formData();
