@@ -30,9 +30,6 @@ export async function checkRateLimit(
 
         const timeoutPromise = new Promise<typeof timeoutSentinel>((resolve) => {
             timer = setTimeout(() => resolve(timeoutSentinel), timeoutMs);
-            if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {
-                timer.unref();
-            }
         });
 
         const result = await Promise.race([limitPromise, timeoutPromise]);
