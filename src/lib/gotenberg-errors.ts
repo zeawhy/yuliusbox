@@ -32,6 +32,15 @@ export function classifyGotenbergError(
 }
 
 /**
+ * Determines whether an HTTP status code returned by the Gotenberg backend
+ * indicates the conversion service is unavailable or misconfigured
+ * (5xx errors, or 404/405 when GOTENBERG_URL points to a dead or wrong endpoint).
+ */
+export function isConverterUnavailableStatus(status: number): boolean {
+    return status >= 500 || status === 404 || status === 405;
+}
+
+/**
  * Determines whether a client should attempt its local/browser fallback
  * after a server conversion route returns an error response.
  * Rate limits (429) and client validation errors (400/413) must NOT fall back.

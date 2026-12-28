@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { Redis } from "@upstash/redis";
 import { Ratelimit } from "@upstash/ratelimit";
 import { validateSafeUrl, getClientIp } from "@/lib/server-security";
-import { classifyGotenbergError, CONVERTER_UNAVAILABLE_CODE } from "@/lib/gotenberg-errors";
+import {
+    classifyGotenbergError,
+    CONVERTER_UNAVAILABLE_CODE,
+    isConverterUnavailableStatus,
+} from "@/lib/gotenberg-errors";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 let ratelimit: Ratelimit | null = null;
@@ -82,7 +86,7 @@ export async function POST(req: NextRequest) {
         if (!response.ok) {
             const errorText = await response.text();
             console.error(`Gotenberg URL API Error (${response.status}):`, errorText);
-            if (response.status >= 500) {
+            if (isConverterUnavailableStatus(response.status)) {
                 return NextResponse.json(
                     {
                         error: "The server conversion backend returned an error.",

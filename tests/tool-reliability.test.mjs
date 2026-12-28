@@ -9,6 +9,7 @@ import {
 import { sanitizeFetchedHtml } from "../src/lib/url-html-sanitize.ts";
 import {
     classifyGotenbergError,
+    isConverterUnavailableStatus,
     shouldFallbackToBrowser,
     CONVERTER_UNAVAILABLE_CODE,
     CONVERTER_TIMEOUT_CODE,
@@ -99,6 +100,24 @@ test("classifyGotenbergError maps network failures to 502 converter_unavailable 
     assert.equal(timeoutFailure.status, 504);
     assert.equal(timeoutFailure.code, CONVERTER_TIMEOUT_CODE);
     assert.equal(timeoutFailure.error, "Timed out");
+});
+
+test("isConverterUnavailableStatus treats 404, 405, and 5xx as unavailable and passes through other 4xx", () => {
+    assert.equal(isConverterUnavailableStatus(404), true);
+    assert.equal(isConverterUnavailableStatus(405), true);
+    assert.equal(isConverterUnavailableStatus(500), true);
+    assert.equal(isConverterUnavailableStatus(502), true);
+    assert.equal(isConverterUnavailableStatus(503), true);
+    assert.equal(isConverterUnavailableStatus(504), true);
+
+    assert.equal(isConverterUnavailableStatus(200), false);
+    assert.equal(isConverterUnavailableStatus(400), false);
+    assert.equal(isConverterUnavailableStatus(401), false);
+    assert.equal(isConverterUnavailableStatus(403), false);
+    assert.equal(isConverterUnavailableStatus(413), false);
+    assert.equal(isConverterUnavailableStatus(415), false);
+    assert.equal(isConverterUnavailableStatus(422), false);
+    assert.equal(isConverterUnavailableStatus(429), false);
 });
 
 test("shouldFallbackToBrowser triggers on 5xx / converter_unavailable and not on 4xx / 429", () => {
