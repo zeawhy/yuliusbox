@@ -33,6 +33,7 @@ export type ToolEventName =
     | "process_started"
     | "process_success"
     | "process_error"
+    | "process_abandoned"
     | "download_clicked"
     | "related_tool_clicked";
 
@@ -40,6 +41,43 @@ export interface ToolEventParams {
     tool: string;
     errorCode?: string;
     detail?: string;
+}
+
+/**
+ * Coarse audio/media duration bucket (privacy-safe: never exposes exact duration).
+ */
+export function getDurationBucket(seconds: number): string {
+    if (!Number.isFinite(seconds) || seconds < 0) return "unknown";
+    if (seconds < 30) return "<30s";
+    if (seconds < 60) return "30-60s";
+    if (seconds < 300) return "1-5m";
+    if (seconds < 600) return "5-10m";
+    if (seconds < 1800) return "10-30m";
+    if (seconds < 3600) return "30-60m";
+    return ">60m";
+}
+
+/**
+ * Coarse processing elapsed-time bucket (privacy-safe: never exposes exact timing).
+ */
+export function getElapsedBucket(seconds: number): string {
+    if (!Number.isFinite(seconds) || seconds < 0) return "unknown";
+    if (seconds < 5) return "<5s";
+    if (seconds < 15) return "5-15s";
+    if (seconds < 30) return "15-30s";
+    if (seconds < 60) return "30-60s";
+    if (seconds < 180) return "1-3m";
+    if (seconds < 300) return "3-5m";
+    return ">5m";
+}
+
+export function formatAudioStartDetail(tier: string, durationSec: number): string {
+    return `tier:${tier},dur:${getDurationBucket(durationSec)}`;
+}
+
+export function formatElapsedDetail(elapsedSec: number, prefix?: string): string {
+    const elapsed = `elapsed:${getElapsedBucket(elapsedSec)}`;
+    return prefix ? `${prefix},${elapsed}` : elapsed;
 }
 
 export function trackToolEvent(event: ToolEventName, params: ToolEventParams): void {

@@ -1,19 +1,19 @@
 import { pipeline, env } from '/transformers.min.js';
 
-// ---- 可调配置 ----
-// R2 版本化模型目录：升级/更换模型时，把新文件传到新版本目录（如 models/v2/），只改这一处。
-// 老 URL 内容永不变化，可放心配长缓存；老版本文件保留一段时间再删（已有打开的旧页面仍在用）。
+// ---- Configurable settings ----
+// Versioned R2 model directory: when upgrading/changing models, upload to a new directory (e.g. models/v2/) and update here.
 const MODELS_BASE = "https://assets.zypass.dpdns.org/models/v1/";
-// 模型三档（均为 q8 量化版）：tiny 快速/省流量，base 均衡（默认），small 高精度（桌面）
+// Three model tiers (q8 quantized): tiny = fast, base = balanced (default), small = high accuracy (desktop)
 const MODEL_TIERS = {
     tiny: "Xenova/whisper-tiny",
     base: "Xenova/whisper-base",
     small: "Xenova/whisper-small",
 };
 const DEFAULT_TIER = "base";
-// 注意：本站用的 @xenova/transformers v2 默认 quantized=true，
-// 即默认加载 *_quantized.onnx（q8 动态量化），R2 上也只有量化版文件。此处显式写出，仅作说明。
 const USE_QUANTIZED = true;
+const SAMPLE_RATE = 16000;
+const CHUNK_LENGTH_S = 30;
+const STRIDE_LENGTH_S = 5;
 
 // Skip local model checks
 // Configure as "local" model to bypass Hugging Face URL structure (resolve/main/...)
@@ -30,14 +30,32 @@ class Whisper {
         const validTier = MODEL_TIERS[tier] ? tier : DEFAULT_TIER;
         if (this.instance === null || this.tier !== validTier) {
             this.tier = validTier;
-            // 存 promise：并发调用复用同一个加载过程
+            // Store promise so concurrent calls share one load, but reset on failure so retry works
             this.instance = pipeline("automatic-speech-recognition", MODEL_TIERS[validTier], {
                 quantized: USE_QUANTIZED,
                 progress_callback,
+            }).catch((err) => {
+                if (this.tier === validTier) {
+                    this.instance = null;
+                    this.tier = null;
+                }
+                throw err;
             });
         }
         return this.instance;
     }
+}
+
+function estimateChunkCount(audio) {
+    if (!audio || typeof audio.length !== "number" || audio.length <= 0) {
+        return 0;
+    }
+    const durationSec = audio.length / SAMPLE_RATE;
+    if (durationSec <= CHUNK_LENGTH_S) {
+        return 1;
+    }
+    const step = CHUNK_LENGTH_S - 2 * STRIDE_LENGTH_S; // 20s effective step
+    return Math.max(1, Math.ceil((durationSec - 2 * STRIDE_LENGTH_S) / step));
 }
 
 self.addEventListener("message", async (event) => {
@@ -50,43 +68,105 @@ self.addEventListener("message", async (event) => {
             await Whisper.getInstance(tier, onProgress);
             self.postMessage({ type: "ready", model: Whisper.tier });
         } catch (error) {
-            self.postMessage({ type: "error", error: error.message });
+            self.postMessage({
+                type: "error",
+                stage: "load",
+                error: error?.message || "Failed to load speech recognition model.",
+            });
         }
     } else if (type === "transcribe") {
         let transcriber;
         try {
             transcriber = await Whisper.getInstance(tier, onProgress);
         } catch (error) {
-            // 所选档位模型文件缺失（如 R2 还没上传）时回退到 base，保证页面不断
+            // Fall back to base if the requested tier is unavailable
             if (tier !== DEFAULT_TIER) {
                 self.postMessage({ type: "model_fallback", requested: tier, used: DEFAULT_TIER });
                 try {
                     transcriber = await Whisper.getInstance(DEFAULT_TIER, onProgress);
                 } catch (e2) {
-                    self.postMessage({ type: "error", error: e2.message });
+                    self.postMessage({
+                        type: "error",
+                        stage: "load",
+                        error: e2?.message || "Failed to load fallback speech recognition model.",
+                    });
                     return;
                 }
             } else {
-                self.postMessage({ type: "error", error: error.message });
+                self.postMessage({
+                    type: "error",
+                    stage: "load",
+                    error: error?.message || "Failed to load speech recognition model.",
+                });
                 return;
             }
         }
 
         try {
+            const chunksTotal = estimateChunkCount(audio);
+            let chunksDone = 0;
+            let heartbeat = 0;
+            let lastCallbackSentAt = 0;
+
+            self.postMessage({
+                type: "transcribe_progress",
+                chunksDone: 0,
+                chunksTotal,
+                heartbeat: 0,
+            });
+
             const output = await transcriber(audio, {
                 // Explicitly set task to 'transcribe' to prevent translation to English
-                task: 'transcribe',
+                task: "transcribe",
                 language: language === "auto" ? null : language,
-                chunk_length_s: 30,
-                stride_length_s: 5,
-                callback_function: () => {
-                    // Send partial results if needed
-                }
+                chunk_length_s: CHUNK_LENGTH_S,
+                stride_length_s: STRIDE_LENGTH_S,
+                chunk_callback: () => {
+                    chunksDone += 1;
+                    heartbeat += 1;
+                    lastCallbackSentAt = Date.now();
+                    self.postMessage({
+                        type: "transcribe_progress",
+                        chunksDone: Math.min(chunksDone, chunksTotal || chunksDone),
+                        chunksTotal,
+                        heartbeat,
+                    });
+                },
+                callback_function: (beams) => {
+                    heartbeat += 1;
+                    const now = Date.now();
+                    if (now - lastCallbackSentAt < 750) {
+                        return;
+                    }
+                    lastCallbackSentAt = now;
+                    let partialText = "";
+                    try {
+                        const tokenIds = beams?.[0]?.output_token_ids;
+                        if (tokenIds && transcriber?.tokenizer?.decode) {
+                            partialText = transcriber.tokenizer.decode(tokenIds, {
+                                skip_special_tokens: true,
+                            }).trim();
+                        }
+                    } catch {
+                        // Partial decoding is best-effort only
+                    }
+                    self.postMessage({
+                        type: "transcribe_progress",
+                        chunksDone,
+                        chunksTotal,
+                        heartbeat,
+                        partialText: partialText || undefined,
+                    });
+                },
             });
 
             self.postMessage({ type: "complete", data: output });
         } catch (error) {
-            self.postMessage({ type: "error", error: error.message });
+            self.postMessage({
+                type: "error",
+                stage: "transcribe",
+                error: error?.message || "Transcription failed.",
+            });
         }
     }
 });

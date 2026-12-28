@@ -60,7 +60,7 @@ const USE_CASES = [
 const FAQS = [
     {
         question: "Is my Word document uploaded to a server during conversion?",
-        answer: "Yes. Unlike PDF merging or image compression, accurately paginating a .doc or .docx file requires a full Office layout engine that cannot run natively in a browser tab. Your file is sent over HTTPS to our server and piped in memory to an isolated LibreOffice conversion container (Gotenberg). It is never written to persistent disk or stored in a database, and all memory buffers are freed as soon as your PDF download completes.",
+        answer: "By default, your file is sent over HTTPS to our isolated LibreOffice conversion container (Gotenberg) for full layout fidelity and is discarded from memory as soon as the PDF downloads. If the server converter is unavailable, .docx files automatically fall back to in-browser conversion directly on your device without being stored anywhere. Legacy binary .doc files require the server converter.",
     },
     {
         question: "How long are uploaded .doc or .docx files retained?",
@@ -101,7 +101,7 @@ export default function WordToPdfPage() {
                 <div className="text-center space-y-4">
                     <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">Word to PDF Converter</h1>
                     <p className="text-zinc-400 max-w-2xl mx-auto">
-                        Convert .doc and .docx documents to accurately paginated PDFs using an isolated headless LibreOffice engine. Processed in memory over HTTPS — files are never stored.
+                        Convert .doc and .docx documents to PDF using our headless LibreOffice server, with automatic in-browser fallback for .docx files when the server converter is unavailable. Files are never stored.
                     </p>
                 </div>
                 <div className="w-full flex justify-center sm:justify-end">
